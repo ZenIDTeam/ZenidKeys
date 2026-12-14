@@ -55,15 +55,10 @@ try {
 
         $message = ''
 
-        if (-not (Test-Path $file_path)) {
-            $message = "File $file expected but not found. Download it from https://downloads.zenid.cz/"
-        }
-
-        $file_checksum = (Get-FileHash -Path $file_path -Algorithm SHA256).Hash        
-        
         $color = "Red"
-        #Write-Host "$file     "  -NoNewline
-        if ($file_checksum -ne $checksum) {
+        if (-not $file_path) {
+            $message = "File $file expected but not found. Download it from https://downloads.zenid.cz/"
+        } elseif ((Get-FileHash -Path $file_path -Algorithm SHA256).Hash -ne $checksum) {
             $message = "Checksum mismatch" 
         } else {
             $message = "Checksum OK" 
@@ -85,20 +80,17 @@ try {
     Write-Host "Verifying cosign...           "  -NoNewline
     $repository = "ZenIDTeam/ZenID"
     $workflow_name = "Release SDKs"
-    $workflow_ref = "refs/heads/rc"
 
     if ($file.StartsWith('zenid')) {
-        $workflow_name = "Release ZenID" #"Test ZenID pull request"
-        $workflow_ref = "refs/heads/live" #"refs/pull/7320/merge"
+        $workflow_name = "Release ZenID"
     }
     
-    $cosign_output = "$working_folder/cosign_output.txt"
     # Set the COSIGN_EXPERIMENTAL env variable to enable the experimental features
     $env:COSIGN_EXPERIMENTAL = 1
-          
-    & $cosign_path verify-blob $checksums_path --signature "$unzipped_signature_path/checksums.sig" --certificate "$unzipped_signature_path/checksums.pem" --certificate-identity-regexp=https://github.com/ZenIDTeam/ZenID/ --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-name "$workflow_name" --certificate-github-workflow-ref "$workflow_ref"  *> $cosign_output
-    
-    Get-Content $cosign_output -Tail 1 | ForEach-Object { 
+
+    # Windows PowerShell 5.1 turns stderr lines into errors, which stop the script when $ErrorActionPreference is Stop
+    $ErrorActionPreference = 'Continue'
+    & $cosign_path verify-blob $checksums_path --signature "$unzipped_signature_path/checksums.sig" --certificate "$unzipped_signature_path/checksums.pem" --certificate-identity-regexp '^https://github\.com/ZenIDTeam/ZenID/' --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository "$repository" --certificate-github-workflow-name "$workflow_name" 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1 | ForEach-Object { 
         $color = "Red"
         If ($_.Trim() -eq 'Verified OK') { 
             $color = "Green"
